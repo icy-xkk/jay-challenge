@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex,nofollow">
+<title>周杰伦前奏挑战 · 好友内测</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% 13%,#174b50,transparent 58%),linear-gradient(#091b2c,#071320);color:#fff6dc;display:grid;place-items:center;min-height:100dvh;font-family:STSong,SimSun,serif}
+form{width:min(90vw,406px);margin:24px auto;text-align:center;border:1px solid #dec28b70;border-radius:24px;background:#09192bc9;padding:32px 6%;box-shadow:0 18px 70px #0003}
+small{color:#f3d99d;letter-spacing:.28em}h1{font-size:clamp(23px,6.6vw,31px);margin:18px 0 24px}
+input,button{width:100%;font:inherit;font-size:17px;text-align:center;border-radius:30px;min-height:51px}
+input{background:#ffffff0d;color:white;border:1px solid #ffffff52;letter-spacing:.07em;outline-color:#ffcd66}
+input::placeholder{color:#bfd0d9}button{margin:14px 0 0;border:0;background:linear-gradient(115deg,#fff19a,#ffbc57);font-weight:bold;color:#102237;cursor:pointer}
+button:disabled{opacity:.75}p{color:#c2d5da;font-size:14px;margin:18px 0 0}svg{display:block;margin:0 auto 26px;width:155px}
+</style></head><body>
+<form><svg viewBox="0 0 160 60" aria-hidden="true"><path stroke="#f5d18b" stroke-width="3" stroke-linecap="round" d="M3 30H25 M32 26v8 M40 18v24 M48 24v12 M56 10v40 M64 20v20 M72 14v32 M80 3v54 M88 14v32 M96 20v20 M104 10v40 M112 24v12 M120 18v24 M128 26v8 M135 30H157"/></svg>
+<small>✦ 好友内测 ✦</small><h1>周杰伦前奏挑战</h1>
+<input aria-label="试玩口令" type="password" required maxlength="64" autocomplete="off" placeholder="请输入试玩口令">
+<button>进入挑战 →</button><p role="status">仅供好友试玩 · 首次加载约 17 MB</p></form>
+<script>
+const form=document.querySelector('form'),msg=form.querySelector('p'),btn=form.querySelector('button'),field=form.querySelector('input')
+async function getFile(name){
+ const r=await fetch(name)
+ if(!r.ok)throw Error('加载失败')
+ return new Uint8Array(await r.arrayBuffer())
+}
+form.onsubmit=async e=>{
+ e.preventDefault()
+ if(btn.disabled)return
+ btn.disabled=true
+ let phase=0
+ try{
+  msg.textContent='正在核对口令…'
+  const entry=await getFile('entry.bin')
+  const material=await crypto.subtle.importKey('raw',new TextEncoder().encode(field.value.toUpperCase().replace(/[\s-]/g,'')),'PBKDF2',false,['deriveKey'])
+  const key=await crypto.subtle.deriveKey({name:'PBKDF2',salt:entry.subarray(0,16),iterations:600000,hash:'SHA-256'},material,{name:'AES-GCM',length:256},false,['decrypt'])
+  const open=data=>crypto.subtle.decrypt({name:'AES-GCM',iv:data.subarray(0,12)},key,data.subarray(12))
+  phase=1
+  let {html,js,files}=JSON.parse(new TextDecoder().decode(await open(entry.subarray(16))))
+  phase=2
+  field.value=''
+  msg.textContent='正在加载 50 首前奏，请稍候…'
+  const bytes=new Uint8Array(await open(await getFile('media.bin')))
+  let pos=0
+  window.urls={}
+  for(const [name,len] of files){
+   const image=name.endsWith('.png')
+   const url=URL.createObjectURL(new Blob([bytes.subarray(pos,pos+len)],{type:image?'image/png':'audio/mpeg'}))
+   pos+=len
+   if(image)html=html.replaceAll(name,url)
+   else window.urls[name]=url
+  }
+  const doc=new DOMParser().parseFromString(html,'text/html')
+  document.head.replaceChildren(...doc.head.childNodes)
+  document.body.replaceChildren(...doc.body.childNodes)
+  const script=document.createElement('script')
+  script.textContent='(()=>{'+js+'\n})()'
+  document.body.append(script)
+ }catch(err){
+  msg.textContent=phase===1?'口令不正确，请重新输入':'加载失败，请检查网络或换用系统浏览器'
+  field.select()
+  btn.disabled=false
+ }
+}
+</script></body></html>
