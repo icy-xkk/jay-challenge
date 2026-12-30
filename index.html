@@ -13,13 +13,21 @@ button:disabled{opacity:.75}p{color:#c2d5da;font-size:14px;margin:18px 0 0}svg{d
 <form><svg viewBox="0 0 160 60" aria-hidden="true"><path stroke="#f5d18b" stroke-width="3" stroke-linecap="round" d="M3 30H25 M32 26v8 M40 18v24 M48 24v12 M56 10v40 M64 20v20 M72 14v32 M80 3v54 M88 14v32 M96 20v20 M104 10v40 M112 24v12 M120 18v24 M128 26v8 M135 30H157"/></svg>
 <small>✦ 好友内测 ✦</small><h1>周杰伦前奏挑战</h1>
 <input aria-label="试玩口令" type="password" required maxlength="64" autocomplete="off" placeholder="请输入试玩口令">
-<button>进入挑战 →</button><p role="status">仅供好友试玩 · 首次加载约 17 MB</p></form>
+<button>进入挑战 →</button><p role="status">仅供好友试玩 · 首页约 330 KB · 歌曲按需加载</p></form>
 <script>
 const form=document.querySelector('form'),msg=form.querySelector('p'),btn=form.querySelector('button'),field=form.querySelector('input')
+
 async function getFile(name){
- const r=await fetch(name)
- if(!r.ok)throw Error('加载失败')
- return new Uint8Array(await r.arrayBuffer())
+ for(let i=0;i<2;i++){
+  const ctrl=new AbortController()
+  const timer=setTimeout(()=>ctrl.abort(),35000)
+  try{
+   const r=await fetch(name+'?v=47',{signal:ctrl.signal,cache:i?'reload':'default'})
+   if(!r.ok)throw Error('加载失败')
+   return new Uint8Array(await r.arrayBuffer())
+  }catch(err){if(i)throw err}
+  finally{clearTimeout(timer)}
+ }
 }
 form.onsubmit=async e=>{
  e.preventDefault()
@@ -33,25 +41,35 @@ form.onsubmit=async e=>{
   const key=await crypto.subtle.deriveKey({name:'PBKDF2',salt:entry.subarray(0,16),iterations:600000,hash:'SHA-256'},material,{name:'AES-GCM',length:256},false,['decrypt'])
   const open=data=>crypto.subtle.decrypt({name:'AES-GCM',iv:data.subarray(0,12)},key,data.subarray(12))
   phase=1
-  let {html,js,files}=JSON.parse(new TextDecoder().decode(await open(entry.subarray(16))))
+  let {html,js}=JSON.parse(new TextDecoder().decode(await open(entry.subarray(16))))
   phase=2
-  field.value=''
-  msg.textContent='正在加载 50 首前奏，请稍候…'
-  const bytes=new Uint8Array(await open(await getFile('media.bin')))
-  let pos=0
-  window.urls={}
-  for(const [name,len] of files){
-   const image=name.endsWith('.png')
-   const url=URL.createObjectURL(new Blob([bytes.subarray(pos,pos+len)],{type:image?'image/png':'audio/mpeg'}))
-   pos+=len
-   if(image)html=html.replaceAll(name,url)
-   else window.urls[name]=url
+
+  msg.textContent='正在加载封面…'
+  const loaded=new Map(),pending=new Map()
+  function asset(name){
+   if(loaded.has(name))return Promise.resolve(loaded.get(name))
+   if(pending.has(name))return pending.get(name)
+   const audio=name.endsWith('.mp3')
+   const file=audio?name.slice(6,9):name==='home'?'media':name
+   const task=getFile(file+'.bin').then(open).then(data=>{
+    const url=URL.createObjectURL(new Blob([data],{type:audio?'audio/mpeg':'image/webp'}))
+    loaded.set(name,url)
+    if(!audio)document.documentElement.style.setProperty('--'+name,'url('+url+')')
+    return url
+   }).finally(()=>pending.delete(name))
+   pending.set(name,task)
+   return task
   }
+  const background=n=>asset(n).catch(()=>{})
+  const warmUp=songs=>songs.forEach(song=>asset(song.src).catch(()=>{}))
+  await asset('home')
+  field.value=''
+  html=html.replace('transparent 72%,#082428)','transparent 72%,#082428 min(94%,54cqw))')
   const doc=new DOMParser().parseFromString(html,'text/html')
   document.head.replaceChildren(...doc.head.childNodes)
   document.body.replaceChildren(...doc.body.childNodes)
   const script=document.createElement('script')
-  script.textContent='(()=>{'+js+'\n})()'
+  window.pack={loaded,asset,background,warmUp};script.textContent='(({loaded,asset,background,warmUp})=>{'+js+'\n})(window.pack);delete window.pack'
   document.body.append(script)
  }catch(err){
   msg.textContent=phase===1?'口令不正确，请重新输入':'加载失败，请检查网络或换用系统浏览器'
